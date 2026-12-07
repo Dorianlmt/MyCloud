@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>MyCloud</title>
+<style>
+:root{--bg:#e3dede;--card:#d9d9d9;--red:#ff2d2d;--ink:#1c1a1a}
+@media(prefers-color-scheme:dark){:root{--bg:#2a2626;--card:#3a3535;--ink:#eee}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 "Trebuchet MS",system-ui,sans-serif;min-height:100vh}
+button,input,textarea{font:inherit;color:inherit}
+.pill{border:1px solid var(--red);border-radius:18px;background:transparent;padding:5px 16px;cursor:pointer}
+.pill:hover,.pill:focus-visible{background:var(--red);color:#fff;outline:0}
+#app{display:flex;min-height:100vh}
+nav{width:150px;border-right:1px solid var(--red);flex:none}
+nav h1{margin:0;padding:14px 0;text-align:center;font-size:18px;font-weight:400;border-bottom:1px solid var(--red)}
+nav a{display:block;margin:22px auto 0;width:max-content;font-weight:700;cursor:pointer;border-bottom:2px solid var(--red);padding-bottom:1px}
+nav a.on{background:var(--red);color:#fff;padding:1px 6px}
+nav .out{position:absolute;bottom:14px;left:40px;font-size:12px;border:0;font-weight:400;opacity:.7}
+main{flex:1;padding:16px 22px;min-width:0}
+.bar{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+.grid{display:flex;flex-wrap:wrap;gap:16px}
+.tile{width:136px;height:136px;background:var(--card);border:1px solid var(--red);border-radius:14px;position:relative;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px;word-break:break-word;box-shadow:0 2px 4px #0002}
+.tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.tile .x{position:absolute;top:4px;right:6px;background:var(--bg);border:1px solid var(--red);border-radius:50%;width:22px;height:22px;line-height:18px;cursor:pointer;z-index:2;padding:0}
+hr{border:0;border-top:1px solid var(--red);width:60%;margin:28px auto}
+.drop{max-width:720px;min-height:200px;margin:0 auto 30px;background:var(--card);border:1px solid var(--red);border-radius:14px;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 4px #0002}
+.drop.hov{background:var(--red);color:#fff}
+#login{display:flex;min-height:100vh;align-items:center;justify-content:center}
+#login form{display:flex;flex-direction:column;gap:12px;width:260px;text-align:center}
+#login input,textarea{background:var(--card);border:1px solid var(--red);border-radius:14px;padding:9px 14px;outline:0}
+textarea{width:100%;min-height:50vh;resize:vertical;border-radius:14px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;max-width:760px}
+.cal div{background:var(--card);border:1px solid var(--red);border-radius:10px;min-height:68px;padding:4px 6px;font-size:12px;cursor:pointer}
+.cal .h{background:0;border:0;min-height:0;text-align:center;font-weight:700;cursor:default}
+.cal .today{background:var(--red);color:#fff}.cal .ev{display:block;font-size:11px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.err{color:var(--red)}a{color:inherit}
+@media(max-width:640px){#app{flex-direction:column}nav{width:auto;display:flex;align-items:center;border:0;border-bottom:1px solid var(--red);overflow-x:auto}nav h1{border:0;padding:10px 14px}nav a{margin:0 10px}nav .out{position:static;margin-left:auto}.tile{width:calc(50% - 8px);height:150px}main{padding:12px}}
+</style></head><body>
+<div id="login" hidden><form id="lf"><h1 style="font-weight:400;margin:0">MyCloud</h1><input id="pw" type="password" placeholder="Mot de passe" autocomplete="current-password" required><button class="pill">Se connecter</button><span id="le" class="err"></span></form></div>
+<div id="app" hidden><nav><h1>MyCloud</h1><a data-s="photos">PHOTOS</a><a data-s="calendrier">CALENDRIER</a><a data-s="fichiers">FICHIERS</a><a data-s="notes">NOTES</a><a class="out" id="out">Déconnexion</a></nav><main id="main"></main></div>
+<input id="up" type="file" multiple hidden>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let T=localStorage.t,sec="photos",fold=null,db={items:[],folders:[]},byName=false,ev=[],cm=new Date(),nt;
+async function api(p,o={}){const r=await fetch("/api/"+p,{...o,headers:{...(o.headers||{}),authorization:"Bearer "+T}});if(r.status===401){out();throw 0}return r}
+function out(){delete localStorage.t;T=null;$("#app").hidden=true;$("#login").hidden=false}
+$("#out").onclick=out;
+$("#lf").onsubmit=async e=>{e.preventDefault();const r=await fetch("/api/login",{method:"POST",body:JSON.stringify({password:$("#pw").value})}),d=await r.json();if(!r.ok){$("#le").textContent=d.error;return}T=localStorage.t=d.token;$("#pw").value="";start()};
+document.querySelectorAll("nav a[data-s]").forEach(a=>a.onclick=()=>{sec=a.dataset.s;fold=null;show()});
+async function start(){if(!T)return out();$("#login").hidden=true;$("#app").hidden=false;await load();show()}
+async function load(){db=await(await api("list")).json()}
+function show(){document.querySelectorAll("nav a[data-s]").forEach(a=>a.classList.toggle("on",a.dataset.s===sec));({photos:files,fichiers:files,calendrier:cal,notes:notes})[sec]()}
+function files(){
+ const ph=sec==="photos",fs=db.folders.filter(f=>f.section===sec),f0=fold&&fs.find(f=>f.id===fold);
+ let it=db.items.filter(i=>i.section===sec&&(i.folder||null)===fold).sort((a,b)=>byName?a.name.localeCompare(b.name):b.date-a.date);
+ $("#main").innerHTML=`<div class="bar"><button class="pill" id="nf">Nouveau dossier</button><button class="pill" id="so">Trier ${byName?"par nom":"par date"} ∨</button>${f0?`<button class="pill" id="bk">← ${esc(f0.name)}</button><button class="pill" id="df">Supprimer ce dossier</button>`:""}</div>
+ <div class="grid">${fold?"":fs.map(f=>`<div class="tile" data-f="${f.id}">📁 ${esc(f.name)}</div>`).join("")}${it.map(i=>`<div class="tile" data-i="${i.id}">${ph?`<img loading="lazy" src="/api/file/${i.id}?t=${T}" alt="${esc(i.name)}">`:"📄 "+esc(i.name)}<button class="x" title="Supprimer">×</button></div>`).join("")}</div>
+ <hr><div class="drop" id="dz">Ajouter des ${ph?"photos":"fichiers"}</div>`;
+ $("#nf").onclick=async()=>{const n=prompt("Nom du dossier");if(n){await api("folder",{method:"POST",body:JSON.stringify({name:n,section:sec})});await load();show()}};
+ $("#so").onclick=()=>{byName=!byName;show()};
+ if(f0){$("#bk").onclick=()=>{fold=null;show()};$("#df").onclick=async()=>{if(confirm("Supprimer ce dossier et son contenu ?")){await api("folder/"+fold,{method:"DELETE"});fold=null;await load();show()}}}
+ document.querySelectorAll("[data-f]").forEach(t=>t.onclick=()=>{fold=t.dataset.f;show()});
+ document.querySelectorAll("[data-i]").forEach(t=>{t.onclick=e=>{if(!e.target.classList.contains("x"))open(`/api/file/${t.dataset.i}?t=${T}`)};t.querySelector(".x").onclick=async()=>{if(confirm("Supprimer ?")){await api("item/"+t.dataset.i,{method:"DELETE"});await load();show()}}});
+ const dz=$("#dz"),inp=$("#up");inp.accept=ph?"image/*":"";dz.onclick=()=>inp.click();inp.onchange=()=>send([...inp.files]);
+ dz.ondragover=e=>{e.preventDefault();dz.classList.add("hov")};dz.ondragleave=()=>dz.classList.remove("hov");dz.ondrop=e=>{e.preventDefault();dz.classList.remove("hov");send([...e.dataTransfer.files])};
+}
+async function shrink(f){if(f.size<4e6||!f.type.startsWith("image/"))return f;const b=await createImageBitmap(f);let s=Math.min(1,3000/Math.max(b.width,b.height)),o;for(let q=.88;q>.4;q-=.12){const c=document.createElement("canvas");c.width=b.width*s;c.height=b.height*s;c.getContext("2d").drawImage(b,0,0,c.width,c.height);o=await new Promise(r=>c.toBlob(r,"image/jpeg",q));if(o.size<4.8e6)break;s*=.8}return o}
+async function send(l){const dz=$("#dz");let n=0;for(const f of l){dz.textContent=`Envoi ${++n}/${l.length}…`;const b=await shrink(f),r=await api(`upload?name=${encodeURIComponent(f.name)}&section=${sec}&folder=${fold||""}`,{method:"POST",body:b,headers:{"content-type":b.type||"application/octet-stream"}});if(!r.ok){alert(f.name+" : "+((await r.json()).error||"échec"))}}$("#up").value="";await load();show()}
+async function cal(){
+ ev=await(await api("data/events")).json();const y=cm.getFullYear(),m=cm.getMonth(),first=(new Date(y,m,1).getDay()+6)%7,days=new Date(y,m+1,0).getDate(),td=new Date().toISOString().slice(0,10),k=d=>`${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+ let g=["L","M","M","J","V","S","D"].map(d=>`<div class="h">${d}</div>`).join("")+"<div style='visibility:hidden'></div>".repeat(first);
+ for(let d=1;d<=days;d++)g+=`<div data-d="${k(d)}" class="${k(d)===td?"today":""}">${d}${ev.filter(e=>e.date===k(d)).map(e=>`<span class="ev" data-e="${e.id}" title="Cliquer pour supprimer">${esc(e.title)}</span>`).join("")}</div>`;
+ $("#main").innerHTML=`<div class="bar"><button class="pill" id="pv">←</button><b>${cm.toLocaleDateString("fr-FR",{month:"long",year:"numeric"})}</b><button class="pill" id="nx">→</button></div><div class="cal">${g}</div><p>Clique sur un jour pour ajouter un événement.</p>`;
+ const sv=()=>api("data/events",{method:"PUT",body:JSON.stringify(ev)});
+ $("#pv").onclick=()=>{cm=new Date(y,m-1,1);cal()};$("#nx").onclick=()=>{cm=new Date(y,m+1,1);cal()};
+ document.querySelectorAll("[data-d]").forEach(c=>c.onclick=async e=>{if(e.target.dataset.e){if(confirm("Supprimer l'événement ?")){ev=ev.filter(x=>x.id!==e.target.dataset.e);await sv();cal()}return}const t=prompt("Événement du "+c.dataset.d);if(t){ev.push({id:Date.now()+"",date:c.dataset.d,title:t});await sv();cal()}});
+}
+async function notes(){
+ const d=await(await api("data/notes")).json();
+ $("#main").innerHTML=`<div class="bar"><b>Notes & liens</b><span id="ns" style="opacity:.6"></span></div><textarea id="ta" placeholder="Colle tes liens et notes ici…">${esc(d.text||"")}</textarea><div id="lk"></div>`;
+ const lk=()=>{$("#lk").innerHTML=($("#ta").value.match(/https?:\/\/[^\s]+/g)||[]).map(u=>`<div><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a></div>`).join("")};lk();
+ $("#ta").oninput=()=>{lk();$("#ns").textContent="…";clearTimeout(nt);nt=setTimeout(async()=>{await api("data/notes",{method:"PUT",body:JSON.stringify({text:$("#ta").value})});$("#ns").textContent="Enregistré"},700)};
+}
+start();
+</script></body></html>
